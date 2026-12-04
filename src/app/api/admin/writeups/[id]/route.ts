@@ -1,19 +1,19 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import bcrypt from 'bcryptjs';
-import { supabase, supabaseAdmin } from '@/lib/supabase';
-
-const client = supabaseAdmin || supabase;
+import { supabaseAdmin } from '@/lib/supabase';
+import { requireAdmin } from '@/lib/auth';
 
 export async function PATCH(
   request: Request,
   { params }: { params: { id: string } }
 ) {
   try {
-    const authHeader = request.headers.get('x-admin-key');
-    const expectedKey = process.env.ADMIN_PASSWORD || 'nulbyt3-root';
-    if (authHeader !== expectedKey) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: 'Server DB privileges not configured' }, { status: 500 });
     }
 
     const { id } = params;
@@ -56,12 +56,17 @@ export async function PATCH(
       }
     }
 
-    const { data, error } = await client
+    const { data, error } = await supabaseAdmin
       .from('writeups')
       .update(updates)
       .eq('id', id)
       .select()
       .single();
+
+    if (error) {
+      console.error('Update writeup error:', error);
+      return NextResponse.json({ error: 'Failed to update writeup' }, { status: 500 });
+    }
 
     if (data?.slug) {
       try { revalidatePath(`/writeups/${data.slug}`); } catch (_) {}
@@ -71,7 +76,8 @@ export async function PATCH(
 
     return NextResponse.json({ success: true, writeup: data });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('PATCH /api/admin/writeups/[id] error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
@@ -80,17 +86,19 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const authHeader = request.headers.get('x-admin-key');
-    const expectedKey = process.env.ADMIN_PASSWORD || 'nulbyt3-root';
-    if (authHeader !== expectedKey) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: 'Server DB privileges not configured' }, { status: 500 });
     }
 
     const { id } = params;
-    const { error } = await client.from('writeups').delete().eq('id', id);
+    const { error } = await supabaseAdmin.from('writeups').delete().eq('id', id);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error('Delete writeup error:', error);
+      return NextResponse.json({ error: 'Failed to delete writeup' }, { status: 500 });
     }
 
     try { revalidatePath('/writeups'); } catch (_) {}
@@ -98,6 +106,7 @@ export async function DELETE(
 
     return NextResponse.json({ success: true, message: 'Writeup deleted' });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('DELETE /api/admin/writeups/[id] error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

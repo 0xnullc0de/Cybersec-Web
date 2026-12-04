@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Client } from '@notionhq/client';
 import { supabaseAdmin } from '@/lib/supabase';
 import bcrypt from 'bcryptjs';
@@ -810,7 +811,7 @@ export async function importSingleNotionPage(
   // Password setup: for Pro Labs or locked writeups
   const unlockPassword = overrides.unlockPassword !== undefined
     ? overrides.unlockPassword.trim()
-    : (existing?.unlock_password || (isProLab ? `HTB{${title.replace(/[^a-zA-Z0-9]/g, '')}_ProLab_Enterprise_Pwned!}` : ''));
+    : (existing?.unlock_password || (isProLab ? `HTB{${title.replace(/[^a-zA-Z0-9]/g, '')}_ProLab_${crypto.randomBytes(12).toString('base64url')}!}` : ''));
 
   let passwordHash = existing?.password_hash || null;
   if (unlockPassword) {

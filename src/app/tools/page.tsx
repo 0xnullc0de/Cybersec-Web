@@ -6,6 +6,7 @@ import { Tool } from '@/types';
 import SectionHeader from '@/components/ui/SectionHeader';
 import { Search, Terminal, Code2, ExternalLink, ArrowRight, Wrench, Shield, Filter, X } from 'lucide-react';
 import Link from 'next/link';
+import { sanitizeSafeUrl } from '@/lib/url';
 
 export default function ToolsPage() {
   const [tools, setTools] = useState<Tool[]>(fallbackTools);
@@ -191,9 +192,9 @@ export default function ToolsPage() {
                   <div className="text-[11px] font-mono text-gray-600">Standalone Tool</div>
                 )}
 
-                {tool.githubUrl && (
+                {sanitizeSafeUrl(tool.githubUrl) && (
                   <a
-                    href={tool.githubUrl}
+                    href={sanitizeSafeUrl(tool.githubUrl)!}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 text-xs font-mono px-3 py-1.5 rounded-lg bg-[#0e151b] border border-[#22313f] text-gray-300 hover:text-white hover:border-[#00ff66] transition-all"

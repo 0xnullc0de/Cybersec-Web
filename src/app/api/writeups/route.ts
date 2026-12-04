@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabase, mapDbToWriteup, isWriteupRetired } from '@/lib/supabase';
+import { supabase, mapDbToWriteup, sanitizeWriteupForPublic } from '@/lib/supabase';
 import { writeups as fallbackWriteups } from '@/data/writeups';
 
 export const dynamic = 'force-dynamic';
@@ -13,23 +13,14 @@ export async function GET() {
       .order('date_published', { ascending: false });
 
     if (error || !data || data.length === 0) {
-      return NextResponse.json(fallbackWriteups, {
+      return NextResponse.json(fallbackWriteups.map(sanitizeWriteupForPublic), {
         headers: {
           'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
         },
       });
     }
 
-    const sanitized = data.map((row) => {
-      const mapped = mapDbToWriteup(row);
-      if (!isWriteupRetired(row)) {
-        mapped.content = '';
-        mapped.summary = '';
-        mapped.initialAccessVector = '';
-        mapped.privEscVector = '';
-      }
-      return mapped;
-    });
+    const sanitized = data.map(mapDbToWriteup);
 
     return NextResponse.json(sanitized, {
       headers: {
@@ -38,7 +29,7 @@ export async function GET() {
     });
   } catch (err: any) {
     console.error('API /api/writeups error:', err);
-    return NextResponse.json(fallbackWriteups, {
+    return NextResponse.json(fallbackWriteups.map(sanitizeWriteupForPublic), {
       headers: {
         'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
       },

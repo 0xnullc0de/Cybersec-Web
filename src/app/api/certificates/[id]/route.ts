@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase, supabaseAdmin, mapDbToCert } from '@/lib/supabase';
+import { supabaseAdmin, mapDbToCert } from '@/lib/supabase';
+import { requireAdmin } from '@/lib/auth';
+import { sanitizeSafeUrl } from '@/lib/url';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -11,9 +13,16 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: 'Server DB privileges not configured' }, { status: 500 });
+    }
+
     const { id } = params;
     const body = await request.json();
-    const client = supabaseAdmin || supabase;
+    const client = supabaseAdmin;
 
     const updates: Record<string, any> = {};
     if (body.name !== undefined) updates.name = body.name;
@@ -31,10 +40,10 @@ export async function PATCH(
         ? body.skillsCovered.split(',').map((s: string) => s.trim()).filter(Boolean)
         : [];
     }
-    if (body.verificationUrl !== undefined) updates.verification_url = body.verificationUrl;
+    if (body.verificationUrl !== undefined) updates.verification_url = body.verificationUrl ? sanitizeSafeUrl(body.verificationUrl) : null;
     if (body.isProLab !== undefined) updates.is_pro_lab = Boolean(body.isProLab);
     if (body.writeupSlug !== undefined) updates.writeup_slug = body.writeupSlug ? body.writeupSlug.trim() : null;
-    if (body.badgeImagePath !== undefined) updates.badge_image_path = body.badgeImagePath ? body.badgeImagePath.trim() : null;
+    if (body.badgeImagePath !== undefined) updates.badge_image_path = body.badgeImagePath ? sanitizeSafeUrl(body.badgeImagePath) : null;
     updates.updated_at = new Date().toISOString();
 
     // If ID is not a valid UUID (e.g. static fallback ID), find by name or insert new
@@ -107,8 +116,15 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: 'Server DB privileges not configured' }, { status: 500 });
+    }
+
     const { id } = params;
-    const client = supabaseAdmin || supabase;
+    const client = supabaseAdmin;
 
     // If ID is not a valid UUID (e.g. static fallback ID), also delete by name if row exists
     if (!UUID_REGEX.test(id)) {

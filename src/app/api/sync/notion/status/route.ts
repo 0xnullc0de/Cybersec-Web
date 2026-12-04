@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Client } from '@notionhq/client';
 import fs from 'fs';
 import path from 'path';
+import { requireAdmin } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,10 @@ function getNotionToken(): string | null {
   return null;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const authError = await requireAdmin(request);
+  if (authError) return authError;
+
   const token = getNotionToken();
 
   if (!token) {

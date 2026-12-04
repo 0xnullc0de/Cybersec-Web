@@ -7,6 +7,35 @@ interface MermaidDiagramProps {
   chart: string;
 }
 
+function sanitizeSvg(svgHtml: string): string {
+  if (typeof window === 'undefined' || typeof DOMParser === 'undefined') return svgHtml;
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(svgHtml, 'image/svg+xml');
+    const dangerousTags = ['script', 'foreignobject', 'iframe', 'object', 'embed'];
+    dangerousTags.forEach((tag) => {
+      doc.querySelectorAll(tag).forEach((el) => el.remove());
+    });
+    doc.querySelectorAll('*').forEach((el) => {
+      Array.from(el.attributes).forEach((attr) => {
+        const name = attr.name.toLowerCase();
+        const val = attr.value.trim().toLowerCase();
+        if (name.startsWith('on')) {
+          el.removeAttribute(attr.name);
+        } else if (
+          (name === 'href' || name === 'xlink:href' || name === 'src') &&
+          (val.startsWith('javascript:') || val.startsWith('data:') || val.startsWith('vbscript:'))
+        ) {
+          el.removeAttribute(attr.name);
+        }
+      });
+    });
+    return doc.documentElement ? doc.documentElement.outerHTML : '';
+  } catch {
+    return '';
+  }
+}
+
 export default function MermaidDiagram({ chart }: MermaidDiagramProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [svgContent, setSvgContent] = useState<string>('');
@@ -23,14 +52,14 @@ export default function MermaidDiagram({ chart }: MermaidDiagramProps) {
       setError(null);
 
       try {
-        // Dynamically import Mermaid from CDN ESM to keep client bundle ultra-lean
+        // Dynamically import pinned Mermaid from CDN ESM to keep client bundle lean
         // @ts-ignore
-        const mermaid = (await import(/* webpackIgnore: true */ 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs')).default;
+        const mermaid = (await import(/* webpackIgnore: true */ 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs')).default;
 
         mermaid.initialize({
           startOnLoad: false,
           theme: 'dark',
-          securityLevel: 'loose',
+          securityLevel: 'strict',
           themeVariables: {
             darkMode: true,
             background: '#06090c',
@@ -62,7 +91,7 @@ export default function MermaidDiagram({ chart }: MermaidDiagramProps) {
         const { svg } = await mermaid.render(id, chart.trim());
 
         if (isMounted) {
-          setSvgContent(svg);
+          setSvgContent(sanitizeSvg(svg));
           setIsLoading(false);
         }
       } catch (err: any) {

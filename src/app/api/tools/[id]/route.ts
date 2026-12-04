@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase, supabaseAdmin, mapDbToTool } from '@/lib/supabase';
+import { supabaseAdmin, mapDbToTool } from '@/lib/supabase';
+import { requireAdmin } from '@/lib/auth';
+import { sanitizeSafeUrl } from '@/lib/url';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,6 +12,13 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: 'Server DB privileges not configured' }, { status: 500 });
+    }
+
     const { id } = params;
     const body = await request.json();
 
@@ -25,14 +34,14 @@ export async function PATCH(
         ? body.tags.split(',').map((t: string) => t.trim()).filter(Boolean)
         : [];
     }
-    if (body.githubUrl !== undefined) updates.github_url = body.githubUrl.trim() || null;
+    if (body.githubUrl !== undefined) updates.github_url = body.githubUrl ? sanitizeSafeUrl(body.githubUrl) : null;
     if (body.relatedWriteupSlug !== undefined) {
       updates.related_writeup_slug = body.relatedWriteupSlug.trim() || null;
     }
     if (body.displayOrder !== undefined) updates.display_order = Number(body.displayOrder);
     updates.updated_at = new Date().toISOString();
 
-    const client = supabaseAdmin || supabase;
+    const client = supabaseAdmin;
 
     // If ID is not a valid UUID (e.g. from static fallback data), check if it exists by name or insert it as new
     if (!UUID_REGEX.test(id)) {
@@ -126,8 +135,15 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: 'Server DB privileges not configured' }, { status: 500 });
+    }
+
     const { id } = params;
-    const client = supabaseAdmin || supabase;
+    const client = supabaseAdmin;
 
     // If ID is not a valid UUID (e.g. static fallback ID), report success cleanly
     if (!UUID_REGEX.test(id)) {

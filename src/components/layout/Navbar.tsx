@@ -56,7 +56,7 @@ export default function Navbar() {
     { name: 'About / Whoami', href: '/about', icon: User },
   ];
 
-  if (pathname?.startsWith('/admin')) {
+  if (pathname?.startsWith('/ops-console-8f3c9a')) {
     return null;
   }
 

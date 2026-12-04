@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { Writeup, Certification, TilNote, Tool } from '@/types';
 import { writeups as fallbackWriteups } from '@/data/writeups';
 import { certifications as fallbackCerts } from '@/data/certifications';
@@ -10,7 +10,7 @@ const DEFAULT_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhY
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || DEFAULT_ANON_KEY;
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || DEFAULT_ANON_KEY;
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
@@ -19,9 +19,11 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   },
 });
 
-export const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
-  auth: { persistSession: false },
-});
+export const supabaseAdmin: SupabaseClient | null = serviceRoleKey
+  ? createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
+  : null;
 
 export function isWriteupRetired(row: { is_retired?: boolean; retirement_date?: string | null; isRetired?: boolean; retirementDate?: string | null }): boolean {
   return Boolean(row.is_retired || row.isRetired || ((row.retirement_date || row.retirementDate) && new Date((row.retirement_date || row.retirementDate) as string).getTime() <= Date.now()));
@@ -29,6 +31,7 @@ export function isWriteupRetired(row: { is_retired?: boolean; retirement_date?: 
 
 // Map database row to Writeup type
 export function mapDbToWriteup(row: any): Writeup {
+  const retired = isWriteupRetired(row);
   return {
     slug: row.slug,
     title: row.title,
@@ -38,18 +41,18 @@ export function mapDbToWriteup(row: any): Writeup {
     tags: row.tags || [],
     datePublished: row.date_published,
     retirementDate: row.retirement_date,
-    isRetired: isWriteupRetired(row),
+    isRetired: retired,
     isProLab: Boolean(row.is_pro_lab),
     points: row.points || 0,
     ipAddress: row.ip_address || '',
     featured: Boolean(row.featured),
-    summary: row.summary || '',
-    initialAccessVector: row.initial_access_vector || '',
-    privEscVector: row.priv_esc_vector || '',
+    summary: retired ? (row.summary || '') : '',
+    initialAccessVector: retired ? (row.initial_access_vector || '') : '',
+    privEscVector: retired ? (row.priv_esc_vector || '') : '',
     previewContent: row.preview_content || '',
-    content: row.full_content || row.preview_content || '',
-    pdfPath: row.pdf_path || undefined,
-    imagePaths: row.image_paths || [],
+    content: retired ? (row.full_content || row.preview_content || '') : '',
+    pdfPath: retired ? (row.pdf_path || undefined) : undefined,
+    imagePaths: retired ? (row.image_paths || []) : [],
   };
 }
 
@@ -92,6 +95,23 @@ export function mapDbToTilNote(row: any): TilNote {
   };
 }
 
+export function sanitizeWriteupForPublic(w: Writeup): Writeup {
+  const { password: _pw, ...safe } = w as Writeup & { password?: string };
+  if (isWriteupRetired(safe)) {
+    return safe;
+  }
+  return {
+    ...safe,
+    isRetired: false,
+    content: '',
+    summary: '',
+    initialAccessVector: '',
+    privEscVector: '',
+    pdfPath: undefined,
+    imagePaths: [],
+  };
+}
+
 /**
  * Fetch all writeups from Supabase.
  * Falls back to static dataset if database query encounters issues.
@@ -104,13 +124,13 @@ export async function getWriteups(): Promise<Writeup[]> {
       .order('date_published', { ascending: false });
 
     if (error || !data || data.length === 0) {
-      return fallbackWriteups;
+      return fallbackWriteups.map(sanitizeWriteupForPublic);
     }
 
     return data.map(mapDbToWriteup);
   } catch (err) {
     console.error('Error querying writeups from Supabase:', err);
-    return fallbackWriteups;
+    return fallbackWriteups.map(sanitizeWriteupForPublic);
   }
 }
 
@@ -130,14 +150,7 @@ export async function getWriteupBySlug(slug: string): Promise<Writeup | null> {
     if (error || !data) {
       const fallback = fallbackWriteups.find((w) => w.slug === slug);
       if (!fallback) return null;
-      // If active, ensure content is sanitized if using fallback
-      if (!fallback.isRetired) {
-        return {
-          ...fallback,
-          content: '', // Never leak active content initially
-        };
-      }
-      return fallback;
+      return sanitizeWriteupForPublic(fallback);
     }
 
     return mapDbToWriteup(data);
@@ -145,10 +158,7 @@ export async function getWriteupBySlug(slug: string): Promise<Writeup | null> {
     console.error(`Error querying writeup ${slug} from Supabase:`, err);
     const fallback = fallbackWriteups.find((w) => w.slug === slug);
     if (!fallback) return null;
-    if (!fallback.isRetired) {
-      return { ...fallback, content: '' };
-    }
-    return fallback;
+    return sanitizeWriteupForPublic(fallback);
   }
 }
 
@@ -191,7 +201,7 @@ export async function getTilNotes(): Promise<TilNote[]> {
     const client = supabaseAdmin || supabase;
     const { data, error } = await client
       .from('til_notes')
-      .select('id, slug, title, category, date, tags, read_time, summary, content, image_urls, display_order, created_at, updated_at')
+      .select('id, slug, title, category, date, tags, read_time, summary, is_locked, content, image_urls, display_order, created_at, updated_at')
       .order('date', { ascending: false })
       .order('display_order', { ascending: false });
 

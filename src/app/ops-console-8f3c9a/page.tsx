@@ -152,35 +152,47 @@ export default function AdminPage() {
   });
 
   useEffect(() => {
-    const saved = sessionStorage.getItem('admin_key');
-    if (saved) {
-      setAdminKey(saved);
-      checkAuth(saved);
-    }
-    const savedGemini = localStorage.getItem('gemini_api_key');
-    if (savedGemini) {
-      setAdminGeminiKey(savedGemini);
-    }
-    const savedNotesKey = localStorage.getItem('notion_notes_api_key');
-    if (savedNotesKey) {
-      setNotionNotesCustomKey(savedNotesKey);
-    }
+    // Clean up legacy insecure browser storage secrets if present
+    try {
+      sessionStorage.removeItem('admin_key');
+      localStorage.removeItem('gemini_api_key');
+      localStorage.removeItem('notion_notes_api_key');
+    } catch (_) {}
+
+    // Check existing HttpOnly signed session cookie
+    fetch('/api/admin/auth', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.authenticated) {
+          setIsAuthenticated(true);
+          fetchData();
+        } else if (data && data.configured === false) {
+          setMessage({
+            type: 'error',
+            text: 'Server Admin Auth Not Configured: Set ADMIN_PASSWORD or ADMIN_PASSWORD_HASH in environment variables.',
+          });
+        }
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const checkAuth = async (key: string) => {
     setLoading(true);
+    setMessage(null);
     try {
       const res = await fetch('/api/admin/auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: key }),
       });
-      if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         setIsAuthenticated(true);
-        sessionStorage.setItem('admin_key', key);
-        fetchData(key);
+        setAdminKey('');
+        fetchData();
       } else {
-        setMessage({ type: 'error', text: 'Access Denied: Invalid Administrative Passphrase' });
+        setMessage({ type: 'error', text: data.error || 'Access Denied: Invalid Administrative Passphrase' });
       }
     } catch (e: any) {
       setMessage({ type: 'error', text: e.message });
@@ -189,21 +201,26 @@ export default function AdminPage() {
     }
   };
 
-  const fetchNotionNotes = async (key: string, customToken?: string, directTarget?: string) => {
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/admin/auth', { method: 'DELETE' });
+    } catch (_) {}
+    setIsAuthenticated(false);
+    setAdminKey('');
+    setWriteups([]);
+    setNotes([]);
+    setNotionPages([]);
+    setNotionNotesPages([]);
+  };
+
+  const fetchNotionNotes = async (customToken?: string, directTarget?: string) => {
     setIsRefreshingNotes(true);
     try {
-      const headers: Record<string, string> = { 'x-admin-key': key };
-      const token = customToken !== undefined
-        ? customToken
-        : (notionNotesCustomKey || (typeof window !== 'undefined' ? localStorage.getItem('notion_notes_api_key') : '') || '');
-
-      if (!token) {
-        setMessage({ type: 'error', text: 'Please paste your Notion Notes API key and click Connect.' });
-        setIsRefreshingNotes(false);
-        return;
+      const headers: Record<string, string> = {};
+      const token = customToken !== undefined ? customToken : notionNotesCustomKey;
+      if (token) {
+        headers['x-notion-notes-key'] = token;
       }
-
-      headers['x-notion-notes-key'] = token;
 
       const sRes = await fetch('/api/admin/notion-notes/status', { headers });
       if (sRes.ok) {
@@ -241,7 +258,7 @@ export default function AdminPage() {
               summary: `${pages[0].title} offensive tradecraft notes and technique breakdown.`,
               content: '',
               isLocked: false,
-              unlockPassword: `VAULT{${(pages[0].title || 'Note').replace(/[^a-zA-Z0-9]/g, '')}_${Math.random().toString(16).substring(2, 8).toUpperCase()}!}`,
+              unlockPassword: '',
             });
           }
         } else {
@@ -250,7 +267,7 @@ export default function AdminPage() {
             text: 'Notion search returned 0 pages. You can paste the note page URL or ID directly below to fetch it instantly!',
           });
         }
-      } else {
+      } else if (token || directTarget) {
         setMessage({
           type: 'error',
           text: pData.error || 'Failed to fetch Notion pages. Please verify your Notion Notes API token.',
@@ -264,13 +281,11 @@ export default function AdminPage() {
     }
   };
 
-  const fetchData = async (key: string) => {
+  const fetchData = async () => {
     setLoading(true);
     try {
       // Fetch writeups
-      const wRes = await fetch('/api/admin/writeups', {
-        headers: { 'x-admin-key': key },
-      });
+      const wRes = await fetch('/api/admin/writeups', { cache: 'no-store' });
       if (wRes.ok) {
         const wData = await wRes.json();
         setWriteups(wData || []);
@@ -283,39 +298,35 @@ export default function AdminPage() {
         setCerts(cData || []);
       }
 
-      // Fetch technique notes (admin view with full data including unlock passwords)
-      const tRes = await fetch('/api/admin/til', {
-        headers: { 'x-admin-key': key },
-      });
+      // Fetch technique notes (admin view with full data)
+      const tRes = await fetch('/api/admin/til', { cache: 'no-store' });
       if (tRes.ok) {
         const tData = await tRes.json();
         setNotes(tData || []);
       }
 
       // Fetch tools
-      const toolRes = await fetch('/api/tools');
+      const toolRes = await fetch('/api/tools', { cache: 'no-store' });
       if (toolRes.ok) {
         const toolData = await toolRes.json();
         setTools(toolData || []);
       }
 
       // Fetch Notion status & discoverable pages
-      const nRes = await fetch('/api/sync/notion/status');
+      const nRes = await fetch('/api/sync/notion/status', { cache: 'no-store' });
       if (nRes.ok) {
         const nData = await nRes.json();
         setNotionStatus(nData);
       }
 
-      const pRes = await fetch('/api/admin/notion/pages', {
-        headers: { 'x-admin-key': key },
-      });
+      const pRes = await fetch('/api/admin/notion/pages', { cache: 'no-store' });
       if (pRes.ok) {
         const pData = await pRes.json();
         setNotionPages(pData.pages || []);
       }
 
       // Fetch Notion Notes (separate workspace)
-      await fetchNotionNotes(key);
+      await fetchNotionNotes();
     } catch (e) {
       console.error(e);
     } finally {
@@ -331,7 +342,9 @@ export default function AdminPage() {
 
   const handleGeneratePassword = (title: string, isProLab: boolean) => {
     const machine = (title || 'Target').replace(/[^a-zA-Z0-9]/g, '');
-    const randHex = Math.random().toString(16).substring(2, 8).toUpperCase();
+    const bytes = new Uint8Array(6);
+    crypto.getRandomValues(bytes);
+    const randHex = Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
     if (isProLab) {
       return `HTB{${machine}_ProLab_Enterprise_${randHex}!}`;
     }
@@ -347,7 +360,6 @@ export default function AdminPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
         },
         body: JSON.stringify({
           ...newWriteup,
@@ -358,7 +370,7 @@ export default function AdminPage() {
       const data = await res.json();
       if (res.ok) {
         setMessage({ type: 'success', text: `Writeup "${newWriteup.title}" published successfully to Supabase!` });
-        fetchData(adminKey);
+        fetchData();
         setActiveTab('passwords');
       } else {
         setMessage({ type: 'error', text: data.error || 'Failed to create writeup' });
@@ -379,7 +391,6 @@ export default function AdminPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
         },
         body: JSON.stringify({
           pageId: selectedNotionPage.id,
@@ -406,7 +417,7 @@ export default function AdminPage() {
           text: `Successfully imported "${importConfig.title}" from Notion! (${data.imagesRehosted} screenshots re-hosted to Supabase Storage, PDF created).` 
         });
         setSelectedNotionPage(null);
-        fetchData(adminKey);
+        fetchData();
         setActiveTab('passwords');
       } else {
         setMessage({ type: 'error', text: data.error || 'Import failed' });
@@ -427,7 +438,6 @@ export default function AdminPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
         },
         body: JSON.stringify({ 
           pageId,
@@ -474,10 +484,9 @@ export default function AdminPage() {
     setIsNoteRefining(true);
     setMessage(null);
     try {
-      const token = notionNotesCustomKey || (typeof window !== 'undefined' ? localStorage.getItem('notion_notes_api_key') : '') || undefined;
+      const token = notionNotesCustomKey || undefined;
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        'x-admin-key': adminKey,
       };
       if (token) {
         headers['x-notion-notes-key'] = token;
@@ -536,10 +545,9 @@ export default function AdminPage() {
     setLoading(true);
     setMessage(null);
     try {
-      const token = notionNotesCustomKey || (typeof window !== 'undefined' ? localStorage.getItem('notion_notes_api_key') : '') || undefined;
+      const token = notionNotesCustomKey || undefined;
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        'x-admin-key': adminKey,
       };
       if (token) {
         headers['x-notion-notes-key'] = token;
@@ -574,8 +582,8 @@ export default function AdminPage() {
         });
         setSelectedNotionNotePage(null);
         setShowNoteAiModal(false);
-        fetchData(adminKey);
-        fetchNotionNotes(adminKey);
+        fetchData();
+        fetchNotionNotes();
         setActiveTab('notes');
       } else {
         setMessage({ type: 'error', text: data.error || 'Import failed' });
@@ -597,7 +605,6 @@ export default function AdminPage() {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
         },
         body: JSON.stringify({
           title: editingWriteup.title,
@@ -618,7 +625,7 @@ export default function AdminPage() {
       if (res.ok) {
         setMessage({ type: 'success', text: `Successfully updated writeup "${editingWriteup.title}"!` });
         setEditingWriteup(null);
-        fetchData(adminKey);
+        fetchData();
       } else {
         setMessage({ type: 'error', text: data.error || 'Update failed' });
       }
@@ -656,7 +663,7 @@ export default function AdminPage() {
           writeupSlug: '',
           badgeImagePath: '',
         });
-        fetchData(adminKey);
+        fetchData();
       } else {
         const d = await res.json();
         setMessage({ type: 'error', text: d.error || 'Failed to save certificate' });
@@ -711,7 +718,7 @@ export default function AdminPage() {
           setCerts((prev) => prev.map((c) => (c.id === editingCert.id ? updatedCert : c)));
         }
         setEditingCert(null);
-        fetchData(adminKey);
+        fetchData();
       } else {
         const d = await res.json();
         setMessage({ type: 'error', text: d.error || 'Failed to update certificate' });
@@ -752,7 +759,7 @@ export default function AdminPage() {
           isLocked: false,
           unlockPassword: '',
         });
-        fetchData(adminKey);
+        fetchData();
       } else {
         const d = await res.json();
         setMessage({ type: 'error', text: d.error || 'Failed to create note' });
@@ -774,7 +781,6 @@ export default function AdminPage() {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
         },
         body: JSON.stringify({
           ...editingNote,
@@ -785,7 +791,7 @@ export default function AdminPage() {
       if (res.ok) {
         setMessage({ type: 'success', text: `Note "${editingNote.title}" updated successfully!` });
         setEditingNote(null);
-        fetchData(adminKey);
+        fetchData();
       } else {
         const d = await res.json();
         setMessage({ type: 'error', text: d.error || 'Failed to update note' });
@@ -803,11 +809,10 @@ export default function AdminPage() {
     try {
       const res = await fetch(`/api/til/${id}`, {
         method: 'DELETE',
-        headers: { 'x-admin-key': adminKey },
       });
       if (res.ok) {
         setMessage({ type: 'success', text: `Deleted note "${title}"` });
-        fetchData(adminKey);
+        fetchData();
       }
     } catch (e: any) {
       setMessage({ type: 'error', text: e.message });
@@ -841,7 +846,7 @@ export default function AdminPage() {
           relatedWriteupSlug: '',
           displayOrder: 0,
         });
-        fetchData(adminKey);
+        fetchData();
       } else {
         const d = await res.json();
         setMessage({ type: 'error', text: d.error || 'Failed to create tool' });
@@ -867,7 +872,7 @@ export default function AdminPage() {
       if (res.ok) {
         setMessage({ type: 'success', text: `Tool "${editingTool.name}" updated successfully!` });
         setEditingTool(null);
-        fetchData(adminKey);
+        fetchData();
       } else {
         const d = await res.json();
         setMessage({ type: 'error', text: d.error || 'Failed to update tool' });
@@ -886,7 +891,7 @@ export default function AdminPage() {
       const res = await fetch(`/api/tools/${id}`, { method: 'DELETE' });
       if (res.ok) {
         setMessage({ type: 'success', text: `Deleted tool "${name}"` });
-        fetchData(adminKey);
+        fetchData();
       }
     } catch (e: any) {
       setMessage({ type: 'error', text: e.message });
@@ -903,7 +908,7 @@ export default function AdminPage() {
       if (res.ok) {
         setMessage({ type: 'success', text: `Deleted certificate "${name}"` });
         setCerts((prev) => prev.filter((c) => c.id !== id && c.name !== name));
-        fetchData(adminKey);
+        fetchData();
       } else {
         const d = await res.json().catch(() => ({}));
         setMessage({ type: 'error', text: d.error || 'Failed to delete certificate' });
@@ -924,14 +929,13 @@ export default function AdminPage() {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
         },
         body: JSON.stringify({ isRetired: !currentStatus }),
       });
 
       if (res.ok) {
         setMessage({ type: 'success', text: `Updated "${title}" status to ${!currentStatus ? 'RETIRED' : 'ACTIVE'}` });
-        fetchData(adminKey);
+        fetchData();
       }
     } catch (e: any) {
       setMessage({ type: 'error', text: e.message });
@@ -947,12 +951,11 @@ export default function AdminPage() {
     try {
       const res = await fetch(`/api/admin/writeups/${id}`, {
         method: 'DELETE',
-        headers: { 'x-admin-key': adminKey },
       });
 
       if (res.ok) {
         setMessage({ type: 'success', text: `Deleted "${title}"` });
-        fetchData(adminKey);
+        fetchData();
       }
     } catch (e: any) {
       setMessage({ type: 'error', text: e.message });
@@ -1058,7 +1061,7 @@ export default function AdminPage() {
             {/* Action buttons (Cleanly spaced, no overlap) */}
             <div className="flex flex-wrap items-center gap-3">
               <button
-                onClick={() => fetchData(adminKey)}
+                onClick={() => fetchData()}
                 disabled={loading}
                 className="px-3.5 py-2 bg-[#0e141a] border border-[#1b2631] hover:border-[#00ff66]/50 text-xs font-mono rounded-lg flex items-center gap-2 text-gray-300 hover:text-white transition-all"
               >
@@ -1074,7 +1077,7 @@ export default function AdminPage() {
                 Live Site
               </Link>
               <button
-                onClick={() => { sessionStorage.removeItem('admin_key'); setIsAuthenticated(false); }}
+                onClick={handleLogout}
                 className="px-3.5 py-2 bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 text-xs font-mono rounded-lg transition-all"
               >
                 Lock Console
@@ -1966,7 +1969,7 @@ export default function AdminPage() {
                   <button
                     type="button"
                     disabled={isRefreshingNotes}
-                    onClick={() => fetchNotionNotes(adminKey, notionNotesCustomKey)}
+                    onClick={() => fetchNotionNotes(notionNotesCustomKey)}
                     className="px-3.5 py-1.5 bg-[#121921] hover:bg-cyan-500/15 border border-[#22313f] hover:border-cyan-500/40 text-cyan-400 text-xs font-mono rounded-lg transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingNotes ? 'animate-spin' : ''}`} />
@@ -1994,7 +1997,6 @@ export default function AdminPage() {
                     value={notionNotesCustomKey}
                     onChange={(e) => {
                       setNotionNotesCustomKey(e.target.value);
-                      localStorage.setItem('notion_notes_api_key', e.target.value);
                     }}
                     placeholder="Custom Notion Notes API Key (optional)"
                     className="bg-[#06090c] border border-[#1b2631] rounded px-2.5 py-1 text-xs font-mono text-white placeholder-gray-600 focus:outline-none focus:border-cyan-400"
@@ -2002,7 +2004,7 @@ export default function AdminPage() {
                   <button
                     type="button"
                     disabled={isRefreshingNotes}
-                    onClick={() => fetchNotionNotes(adminKey, notionNotesCustomKey)}
+                    onClick={() => fetchNotionNotes(notionNotesCustomKey)}
                     className="px-2.5 py-1 bg-cyan-500/20 text-cyan-300 rounded border border-cyan-500/30 hover:bg-cyan-500/30 font-bold transition-all disabled:opacity-50"
                   >
                     {isRefreshingNotes ? 'Connecting...' : 'Connect'}
@@ -2025,14 +2027,14 @@ export default function AdminPage() {
                     className="flex-1 bg-[#06090c] border border-[#1b2631] rounded px-2.5 py-1 text-xs font-mono text-white placeholder-gray-600 focus:outline-none focus:border-cyan-400"
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && directNoteInput.trim()) {
-                        fetchNotionNotes(adminKey, notionNotesCustomKey, directNoteInput.trim());
+                        fetchNotionNotes(notionNotesCustomKey, directNoteInput.trim());
                       }
                     }}
                   />
                   <button
                     type="button"
                     disabled={isRefreshingNotes || !directNoteInput.trim()}
-                    onClick={() => fetchNotionNotes(adminKey, notionNotesCustomKey, directNoteInput.trim())}
+                    onClick={() => fetchNotionNotes(notionNotesCustomKey, directNoteInput.trim())}
                     className="px-3 py-1 bg-cyan-500 hover:bg-cyan-400 text-black font-bold rounded text-xs transition-all flex items-center gap-1 shrink-0 disabled:opacity-50"
                   >
                     {isRefreshingNotes ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
@@ -2645,7 +2647,7 @@ export default function AdminPage() {
 
                 <div className="flex items-center gap-3">
                   <button
-                    onClick={() => fetchData(adminKey)}
+                    onClick={() => fetchData()}
                     className="px-4 py-2 bg-purple-500/15 border border-purple-500/30 text-purple-300 text-xs font-mono rounded-lg hover:bg-purple-500/25 transition-all flex items-center gap-2"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -2949,7 +2951,6 @@ export default function AdminPage() {
                       onChange={(e) => {
                         const val = e.target.value.trim();
                         setAdminGeminiKey(val);
-                        if (val) localStorage.setItem('gemini_api_key', val);
                       }}
                       placeholder="Gemini API Key"
                       className="flex-1 bg-[#040608] border border-[#1b2631] focus:border-[#00ff66]/60 rounded px-2.5 py-1 text-xs font-mono text-[#00ff66] focus:outline-none"

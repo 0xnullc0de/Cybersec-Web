@@ -1,7 +1,9 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
-import { supabase, supabaseAdmin, mapDbToTilNote } from "@/lib/supabase";
+import { supabaseAdmin, mapDbToTilNote } from "@/lib/supabase";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -10,10 +12,11 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
-    const authHeader = request.headers.get("x-admin-key");
-    const expectedKey = process.env.ADMIN_PASSWORD || "nulbyt3-root";
-    if (authHeader !== expectedKey) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: "Server DB privileges not configured" }, { status: 500 });
     }
 
     const { id } = params;
@@ -51,8 +54,7 @@ export async function PATCH(
           updates.password_hash = await bcrypt.hash(providedPw, 10);
         } else {
           // Ensure a password exists if locking without providing a new string
-          const client = supabaseAdmin || supabase;
-          const { data: curr } = await client
+          const { data: curr } = await supabaseAdmin
             .from("til_notes")
             .select("title, unlock_password, password_hash")
             .eq("id", id)
@@ -60,10 +62,9 @@ export async function PATCH(
 
           if (!curr?.password_hash) {
             const titleBase = (body.title || curr?.title || "Note").replace(/[^a-zA-Z0-9]/g, "");
-            const autoPw = `NOTE{${titleBase}_Vault_${Math.random()
-              .toString(16)
-              .substring(2, 6)
-              .toUpperCase()}!}`;
+            const autoPw = `NOTE{${titleBase}_Vault_${crypto
+              .randomBytes(12)
+              .toString("base64url")}!}`;
             updates.unlock_password = autoPw;
             updates.password_hash = await bcrypt.hash(autoPw, 10);
           }
@@ -80,8 +81,7 @@ export async function PATCH(
 
     updates.updated_at = new Date().toISOString();
 
-    const client = supabaseAdmin || supabase;
-    const { data, error } = await client
+    const { data, error } = await supabaseAdmin
       .from("til_notes")
       .update(updates)
       .eq("id", id)
@@ -99,7 +99,7 @@ export async function PATCH(
         );
       }
       console.error("Update til_note error:", error);
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: "Failed to update note" }, { status: 500 });
     }
 
     try {
@@ -120,15 +120,15 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const authHeader = request.headers.get("x-admin-key");
-    const expectedKey = process.env.ADMIN_PASSWORD || "nulbyt3-root";
-    if (authHeader !== expectedKey) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: "Server DB privileges not configured" }, { status: 500 });
     }
 
     const { id } = params;
-    const client = supabaseAdmin || supabase;
-    const { error } = await client.from("til_notes").delete().eq("id", id);
+    const { error } = await supabaseAdmin.from("til_notes").delete().eq("id", id);
 
     if (error) {
       console.error("Delete til_note error:", error);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { supabase, supabaseAdmin } from "@/lib/supabase";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -11,6 +12,24 @@ export async function POST(
 ) {
   try {
     const slugOrId = params.id;
+    const ip = getClientIp(request);
+    const rate = checkRateLimit(`til-unlock:${slugOrId}:${ip}`, 8, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Too many passphrase attempts. Retry in ${rate.retryAfterSeconds}s.`,
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(rate.retryAfterSeconds),
+            "Cache-Control": "no-store",
+          },
+        }
+      );
+    }
+
     const body = await request.json().catch(() => ({}));
     const submittedPassword =
       typeof body.password === "string" ? body.password.trim() : "";

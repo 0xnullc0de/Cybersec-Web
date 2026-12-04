@@ -1,19 +1,18 @@
 import { NextResponse } from 'next/server';
 import { listNotionPages } from '@/lib/sync/notionSync';
-import { supabase } from '@/lib/supabase';
+import { supabase, supabaseAdmin } from '@/lib/supabase';
+import { requireAdmin } from '@/lib/auth';
 
 export async function GET(request: Request) {
   try {
-    const authHeader = request.headers.get('x-admin-key');
-    const expectedKey = process.env.ADMIN_PASSWORD || 'nulbyt3-root';
-    if (authHeader !== expectedKey) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
 
     const pages = await listNotionPages();
 
+    const client = supabaseAdmin || supabase;
     // Check which pages are already in Supabase
-    const { data: existing } = await supabase
+    const { data: existing } = await client
       .from('writeups')
       .select('slug, title, notion_page_id, is_pro_lab');
 

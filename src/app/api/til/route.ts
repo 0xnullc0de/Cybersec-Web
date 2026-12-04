@@ -1,8 +1,10 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
 import { supabase, supabaseAdmin, mapDbToTilNote } from "@/lib/supabase";
 import { tilNotes as fallbackTilNotes } from "@/data/til";
+import { requireAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -27,7 +29,7 @@ export async function GET() {
     const { data, error } = await client
       .from("til_notes")
       .select(
-        "id, slug, title, category, date, tags, read_time, summary, content, image_urls, display_order, created_at, updated_at"
+        "id, slug, title, category, date, tags, read_time, summary, is_locked, content, image_urls, display_order, created_at, updated_at"
       )
       .order("date", { ascending: false })
       .order("display_order", { ascending: false });
@@ -53,10 +55,11 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const authHeader = request.headers.get("x-admin-key");
-    const expectedKey = process.env.ADMIN_PASSWORD || "nulbyt3-root";
-    if (authHeader !== expectedKey) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: "Server DB privileges not configured" }, { status: 500 });
     }
 
     const body = await request.json();
@@ -86,7 +89,7 @@ export async function POST(request: NextRequest) {
     ).trim();
     const finalDate = date || new Date().toISOString().split("T")[0];
 
-    const client = supabaseAdmin || supabase;
+    const client = supabaseAdmin;
     const { data: latest } = await client
       .from("til_notes")
       .select("display_order")
@@ -101,10 +104,9 @@ export async function POST(request: NextRequest) {
     if (Boolean(isLocked)) {
       finalUnlockPassword =
         (typeof unlockPassword === "string" && unlockPassword.trim()) ||
-        `NOTE{${title.replace(/[^a-zA-Z0-9]/g, "")}_Vault_${Math.random()
-          .toString(16)
-          .substring(2, 6)
-          .toUpperCase()}!}`;
+        `NOTE{${title.replace(/[^a-zA-Z0-9]/g, "")}_Vault_${crypto
+          .randomBytes(12)
+          .toString("base64url")}!}`;
       passwordHash = await bcrypt.hash(finalUnlockPassword, 10);
     }
 

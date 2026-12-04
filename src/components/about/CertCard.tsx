@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { Certification } from '@/types';
 import { Award, CheckCircle2, Clock, ExternalLink, ShieldCheck, Lock, ArrowRight, Eye, X } from 'lucide-react';
+import { sanitizeSafeUrl } from '@/lib/url';
 
 interface CertCardProps {
   cert: Certification;
@@ -13,6 +14,7 @@ export default function CertCard({ cert }: CertCardProps) {
   const [showImageModal, setShowImageModal] = useState(false);
   const isEarned = cert.status === 'earned';
   const isProLab = Boolean(cert.isProLab);
+  const safeBadgeUrl = sanitizeSafeUrl(cert.badgeImagePath);
 
   return (
     <>
@@ -92,7 +94,7 @@ export default function CertCard({ cert }: CertCardProps) {
 
           {/* Image & Locked Writeup Link Actions */}
           <div className="space-y-2 mb-4">
-            {cert.badgeImagePath && (
+            {safeBadgeUrl && (
               <button
                 type="button"
                 onClick={() => setShowImageModal(true)}
@@ -128,7 +130,7 @@ export default function CertCard({ cert }: CertCardProps) {
       </div>
 
       {/* Certificate Image Lightbox Modal */}
-      {showImageModal && cert.badgeImagePath && (
+      {showImageModal && safeBadgeUrl && (
         <div
           className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
           onClick={() => setShowImageModal(false)}
@@ -151,16 +153,17 @@ export default function CertCard({ cert }: CertCardProps) {
             </div>
 
             <div className="overflow-hidden rounded-xl bg-black border border-[#1b2631] flex items-center justify-center min-h-[50vh] max-h-[75vh] w-full">
-              {cert.badgeImagePath.toLowerCase().endsWith('.pdf') ? (
+              {safeBadgeUrl.toLowerCase().endsWith('.pdf') ? (
                 <iframe
-                  src={cert.badgeImagePath}
+                  src={safeBadgeUrl}
                   title={cert.fullName}
+                  sandbox="allow-same-origin"
                   className="w-full h-[75vh] border-0 rounded-xl"
                 />
               ) : (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
-                  src={cert.badgeImagePath}
+                  src={safeBadgeUrl}
                   alt={cert.fullName}
                   className="w-full h-auto object-contain max-h-[75vh]"
                 />
@@ -171,12 +174,12 @@ export default function CertCard({ cert }: CertCardProps) {
               <span>Verified Credential: <strong className="text-[#00ff66]">{cert.credentialId || cert.name}</strong></span>
               <div className="flex items-center gap-3">
                 <a
-                  href={cert.badgeImagePath}
+                  href={safeBadgeUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-[#00ff66] hover:underline flex items-center gap-1"
                 >
-                  <span>{cert.badgeImagePath.toLowerCase().endsWith('.pdf') ? 'OPEN ORIGINAL PDF' : 'OPEN FULL SIZE'}</span>
+                  <span>{safeBadgeUrl.toLowerCase().endsWith('.pdf') ? 'OPEN ORIGINAL PDF' : 'OPEN FULL SIZE'}</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
               </div>

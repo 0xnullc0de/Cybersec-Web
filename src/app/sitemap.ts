@@ -40,7 +40,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Dynamic writeups from database
   try {
     const { data: dbWriteups } = await supabase
-      .from('writeups')
+      .from('writeups_public')
       .select('slug, updated_at, date_published');
 
     const writeupList = (dbWriteups && dbWriteups.length > 0) ? dbWriteups : fallbackWriteups;

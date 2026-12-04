@@ -1,38 +1,40 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
-import { supabase, supabaseAdmin } from '@/lib/supabase';
-
-const client = supabaseAdmin || supabase;
+import { supabaseAdmin } from '@/lib/supabase';
+import { requireAdmin } from '@/lib/auth';
 
 export async function GET(request: Request) {
   try {
-    const authHeader = request.headers.get('x-admin-key');
-    const expectedKey = process.env.ADMIN_PASSWORD || 'nulbyt3-root';
-    if (authHeader !== expectedKey) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: 'Server DB privileges not configured' }, { status: 500 });
     }
 
-    const { data, error } = await client
+    const { data, error } = await supabaseAdmin
       .from('writeups')
       .select('*')
       .order('created_at', { ascending: false });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: 'Failed to load writeups' }, { status: 500 });
     }
 
     return NextResponse.json(data);
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('GET /api/admin/writeups error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const authHeader = request.headers.get('x-admin-key');
-    const expectedKey = process.env.ADMIN_PASSWORD || 'nulbyt3-root';
-    if (authHeader !== expectedKey) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: 'Server DB privileges not configured' }, { status: 500 });
     }
 
     const body = await request.json();
@@ -93,18 +95,20 @@ export async function POST(request: Request) {
       updated_at: new Date().toISOString(),
     };
 
-    const { data, error } = await client
+    const { data, error } = await supabaseAdmin
       .from('writeups')
       .upsert(row, { onConflict: 'slug' })
       .select()
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error('Upsert writeup error:', error);
+      return NextResponse.json({ error: 'Failed to save writeup' }, { status: 500 });
     }
 
     return NextResponse.json({ success: true, writeup: data }, { status: 201 });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error('POST /api/admin/writeups error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

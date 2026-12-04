@@ -5,6 +5,7 @@ import { Copy, Check, Terminal, Command, ExternalLink, Image as ImageIcon, Check
 import { slugifyHeading } from './TableOfContents';
 import MermaidDiagram from '@/components/ui/MermaidDiagram';
 import ImageLightbox from '@/components/ui/ImageLightbox';
+import { sanitizeSafeUrl } from '@/lib/url';
 
 interface MarkdownRendererProps {
   content: string;
@@ -207,8 +208,9 @@ export default function MarkdownRenderer({ content }: MarkdownRendererProps) {
               const imgMatch = trimmed.match(/^!\[(.*?)\]\(\s*([^\s)]+)(?:\s+["'][^"']*["'])?\s*\)(.*)$/);
               if (imgMatch) {
                 const altText = imgMatch[1] || 'Screenshot';
-                const imgUrl = imgMatch[2];
+                const imgUrl = sanitizeSafeUrl(imgMatch[2]);
                 const trailingText = imgMatch[3]?.trim();
+                if (!imgUrl) return null;
 
                 return (
                   <div key={lIdx} className="my-6 rounded-xl border border-[#1b2631] bg-[#070b0e] p-2 sm:p-3 overflow-hidden shadow-xl break-inside-avoid print:break-inside-avoid print:my-4">

@@ -1,17 +1,15 @@
 import { NextResponse } from 'next/server';
 import { fetchRawNotionNoteMarkdown } from '@/lib/sync/notionNotesSync';
 import { refineNoteContent } from '@/lib/sync/aiRefiner';
+import { requireAdmin } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {
-    const authHeader = request.headers.get('x-admin-key');
-    const expectedKey = process.env.ADMIN_PASSWORD || 'nulbyt3-root';
-    if (authHeader !== expectedKey) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
 
     const body = await request.json();
     const { pageId, geminiApiKey, pageTitle, customInstructions, notionNotesApiKey, notionToken } = body;

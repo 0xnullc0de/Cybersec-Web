@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase, supabaseAdmin, mapDbToCert } from '@/lib/supabase';
 import { certifications as fallbackCerts } from '@/data/certifications';
+import { requireAdmin } from '@/lib/auth';
+import { sanitizeSafeUrl } from '@/lib/url';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -38,7 +40,14 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const client = supabaseAdmin || supabase;
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: 'Server DB privileges not configured' }, { status: 500 });
+    }
+
+    const client = supabaseAdmin;
     const body = await request.json();
 
     const {
@@ -87,10 +96,10 @@ export async function POST(request: NextRequest) {
         : typeof skillsCovered === 'string'
         ? skillsCovered.split(',').map((s: string) => s.trim()).filter(Boolean)
         : [],
-      verification_url: verificationUrl ? verificationUrl.trim() : null,
+      verification_url: verificationUrl ? sanitizeSafeUrl(verificationUrl) : null,
       is_pro_lab: Boolean(isProLab),
       writeup_slug: writeupSlug ? writeupSlug.trim() : null,
-      badge_image_path: badgeImagePath ? badgeImagePath.trim() : null,
+      badge_image_path: badgeImagePath ? sanitizeSafeUrl(badgeImagePath) : null,
       display_order: nextOrder,
     };
 

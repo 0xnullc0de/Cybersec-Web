@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase, mapDbToWriteup, isWriteupRetired } from '@/lib/supabase';
+import { supabase, mapDbToWriteup, sanitizeWriteupForPublic } from '@/lib/supabase';
 import { writeups as fallbackWriteups } from '@/data/writeups';
 
 export const dynamic = 'force-dynamic';
@@ -23,21 +23,7 @@ export async function GET(
       if (!fallback) {
         return NextResponse.json({ error: 'Writeup not found' }, { status: 404 });
       }
-      // Sanitize active machine fallback content
-      if (!fallback.isRetired) {
-        return NextResponse.json({
-          ...fallback,
-          content: '',
-          summary: '',
-          initialAccessVector: '',
-          privEscVector: '',
-        }, {
-          headers: {
-            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
-          },
-        });
-      }
-      return NextResponse.json(fallback, {
+      return NextResponse.json(sanitizeWriteupForPublic(fallback), {
         headers: {
           'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
         },
@@ -45,12 +31,6 @@ export async function GET(
     }
 
     const mapped = mapDbToWriteup(data);
-    if (!isWriteupRetired(data)) {
-      mapped.content = '';
-      mapped.summary = '';
-      mapped.initialAccessVector = '';
-      mapped.privEscVector = '';
-    }
     return NextResponse.json(mapped, {
       headers: {
         'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',

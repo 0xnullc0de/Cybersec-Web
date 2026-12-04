@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase, supabaseAdmin, mapDbToTool } from '@/lib/supabase';
 import { fallbackTools } from '@/data/tools';
+import { requireAdmin } from '@/lib/auth';
+import { sanitizeSafeUrl } from '@/lib/url';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -33,6 +35,13 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
+    const authError = await requireAdmin(request);
+    if (authError) return authError;
+
+    if (!supabaseAdmin) {
+      return NextResponse.json({ error: 'Server DB privileges not configured' }, { status: 500 });
+    }
+
     const body = await request.json();
     const {
       name,
@@ -54,7 +63,7 @@ export async function POST(request: NextRequest) {
 
     let nextOrder = displayOrder;
     if (nextOrder === undefined || nextOrder === null) {
-      const { data: latest } = await supabase
+      const { data: latest } = await supabaseAdmin
         .from('tools')
         .select('display_order')
         .order('display_order', { ascending: false })
@@ -72,15 +81,14 @@ export async function POST(request: NextRequest) {
         : typeof tags === 'string'
         ? tags.split(',').map((t: string) => t.trim()).filter(Boolean)
         : [],
-      github_url: githubUrl.trim() || null,
+      github_url: githubUrl ? sanitizeSafeUrl(githubUrl) : null,
       related_writeup_slug: relatedWriteupSlug.trim() || null,
       display_order: Number(nextOrder),
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
 
-    const client = supabaseAdmin || supabase;
-    const { data, error } = await client
+    const { data, error } = await supabaseAdmin
       .from('tools')
       .insert(newRecord)
       .select()

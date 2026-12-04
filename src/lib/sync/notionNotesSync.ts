@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Client } from '@notionhq/client';
 import { supabaseAdmin } from '@/lib/supabase';
 import bcrypt from 'bcryptjs';
@@ -628,7 +629,7 @@ export async function importSingleNotionNotePage(
     unlockPassword =
       overrides.unlockPassword?.trim() ||
       existing?.unlock_password ||
-      `NOTE{${title.replace(/[^a-zA-Z0-9]/g, '')}_Vault_${Math.random().toString(16).substring(2, 6).toUpperCase()}!}`;
+      `NOTE{${title.replace(/[^a-zA-Z0-9]/g, '')}_Vault_${crypto.randomBytes(12).toString('base64url')}!}`;
 
     if (overrides.unlockPassword?.trim() || !existing?.password_hash) {
       passwordHash = await bcrypt.hash(unlockPassword, 10);
