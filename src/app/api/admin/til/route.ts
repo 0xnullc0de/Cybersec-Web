@@ -21,7 +21,10 @@ export async function GET(request: Request) {
       .order("display_order", { ascending: false });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      const msg = error.code === '42501' || /permission denied/i.test(error.message || '')
+        ? 'Supabase permission denied: make sure SUPABASE_SERVICE_ROLE_KEY in Vercel is the secret service_role key (not the anon public key).'
+        : 'Failed to load TIL notes';
+      return NextResponse.json({ error: msg }, { status: 500 });
     }
 
     const formatted = (data || []).map((row: any) => ({

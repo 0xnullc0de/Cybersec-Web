@@ -213,7 +213,7 @@ export default function AdminPage() {
     setNotionNotesPages([]);
   };
 
-  const fetchNotionNotes = async (customToken?: string, directTarget?: string) => {
+  const fetchNotionNotes = async (customToken?: string, directTarget?: string, silent: boolean = false) => {
     setIsRefreshingNotes(true);
     try {
       const headers: Record<string, string> = {};
@@ -241,12 +241,14 @@ export default function AdminPage() {
         setShowNotionNotesHub(true);
 
         if (pages.length > 0) {
-          setMessage({
-            type: 'success',
-            text: directTarget
-              ? `Found note: "${pages[0].title}"!`
-              : `Discovered ${pages.length} note(s) from Notion Notes workspace!`,
-          });
+          if (!silent) {
+            setMessage({
+              type: 'success',
+              text: directTarget
+                ? `Found note: "${pages[0].title}"!`
+                : `Discovered ${pages.length} note(s) from Notion Notes workspace!`,
+            });
+          }
           if (directTarget && pages[0]) {
             setSelectedNotionNotePage(pages[0]);
             setNoteImportConfig({
@@ -261,13 +263,13 @@ export default function AdminPage() {
               unlockPassword: '',
             });
           }
-        } else {
+        } else if (!silent) {
           setMessage({
             type: 'error',
             text: 'Notion search returned 0 pages. You can paste the note page URL or ID directly below to fetch it instantly!',
           });
         }
-      } else if (token || directTarget) {
+      } else if (!silent && (token || directTarget)) {
         setMessage({
           type: 'error',
           text: pData.error || 'Failed to fetch Notion pages. Please verify your Notion Notes API token.',
@@ -275,7 +277,9 @@ export default function AdminPage() {
       }
     } catch (err: any) {
       console.error('Failed to fetch Notion Notes:', err);
-      setMessage({ type: 'error', text: err.message || 'Error connecting to Notion' });
+      if (!silent) {
+        setMessage({ type: 'error', text: err.message || 'Error connecting to Notion' });
+      }
     } finally {
       setIsRefreshingNotes(false);
     }
@@ -289,6 +293,12 @@ export default function AdminPage() {
       if (wRes.ok) {
         const wData = await wRes.json();
         setWriteups(wData || []);
+      } else {
+        const errData = await wRes.json().catch(() => ({}));
+        setMessage({
+          type: 'error',
+          text: errData.error || `Failed to load writeups (${wRes.status})`,
+        });
       }
 
       // Fetch certs
@@ -303,6 +313,12 @@ export default function AdminPage() {
       if (tRes.ok) {
         const tData = await tRes.json();
         setNotes(tData || []);
+      } else if (wRes.ok) {
+        const errData = await tRes.json().catch(() => ({}));
+        setMessage({
+          type: 'error',
+          text: errData.error || `Failed to load TIL notes (${tRes.status})`,
+        });
       }
 
       // Fetch tools
@@ -325,8 +341,8 @@ export default function AdminPage() {
         setNotionPages(pData.pages || []);
       }
 
-      // Fetch Notion Notes (separate workspace)
-      await fetchNotionNotes();
+      // Fetch Notion Notes silently on background refresh
+      await fetchNotionNotes(undefined, undefined, true);
     } catch (e) {
       console.error(e);
     } finally {

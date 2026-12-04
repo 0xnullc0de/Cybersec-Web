@@ -18,7 +18,10 @@ export async function GET(request: Request) {
       .order('created_at', { ascending: false });
 
     if (error) {
-      return NextResponse.json({ error: 'Failed to load writeups' }, { status: 500 });
+      const msg = error.code === '42501' || /permission denied/i.test(error.message || '')
+        ? 'Supabase permission denied: make sure SUPABASE_SERVICE_ROLE_KEY in Vercel is the secret service_role key (not the anon public key).'
+        : 'Failed to load writeups';
+      return NextResponse.json({ error: msg }, { status: 500 });
     }
 
     return NextResponse.json(data);
