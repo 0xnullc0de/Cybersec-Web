@@ -91,12 +91,15 @@ export async function POST(
       );
     }
 
-    return NextResponse.json({
-      success: true,
-      unlockedReason: "passphrase",
-      fullContent: note.content,
-      imageUrls: note.image_urls || [],
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        unlockedReason: "passphrase",
+        fullContent: note.content,
+        imageUrls: note.image_urls || [],
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (err: any) {
     console.error(`Error in /api/til/${params.id}/unlock:`, err);
     return NextResponse.json(

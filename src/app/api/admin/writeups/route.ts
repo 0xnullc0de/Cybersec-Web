@@ -51,6 +51,7 @@ export async function POST(request: Request) {
       previewContent = '',
       fullContent = '',
       isRetired = false,
+      isProLab = false,
       retirementDate = null,
       points = 20,
       ipAddress = '',
@@ -72,6 +73,7 @@ export async function POST(request: Request) {
       passwordHash = bcrypt.hashSync(savedUnlockPassword, 10);
     }
 
+    const proLabFlag = Boolean(isProLab);
     const row = {
       slug: cleanSlug,
       title,
@@ -84,7 +86,8 @@ export async function POST(request: Request) {
       priv_esc_vector: privEscVector,
       preview_content: previewContent,
       full_content: fullContent,
-      is_retired: Boolean(isRetired),
+      is_pro_lab: proLabFlag,
+      is_retired: proLabFlag ? false : Boolean(isRetired),
       retirement_date: retirementDate || null,
       points: Number(points) || 0,
       ip_address: ipAddress || '',

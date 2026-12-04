@@ -13,7 +13,7 @@ interface DownloadButtonsProps {
 export default function DownloadButtons({ writeup, isUnlocked = false }: DownloadButtonsProps) {
   const [downloadedMd, setDownloadedMd] = useState(false);
 
-  const retiredNow = writeup.isRetired || Boolean(writeup.retirementDate && new Date(writeup.retirementDate).getTime() <= Date.now());
+  const retiredNow = !writeup.isProLab && (writeup.isRetired || Boolean(writeup.retirementDate && new Date(writeup.retirementDate).getTime() <= Date.now()));
   const canDownload = retiredNow || isUnlocked;
 
   // If the machine is active and not unlocked, downloading writeups is forbidden

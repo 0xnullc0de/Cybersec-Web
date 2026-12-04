@@ -136,19 +136,22 @@ export async function POST(
     const matches = await bcrypt.compare(submittedPassword, writeup.password_hash);
 
     if (matches) {
-      return NextResponse.json({
-        success: true,
-        unlockedReason: 'passphrase',
-        fullContent: writeup.full_content,
-        initialAccessVector: writeup.initial_access_vector,
-        privEscVector: writeup.priv_esc_vector,
-        summary: writeup.summary,
-        tags: writeup.tags,
-        ipAddress: writeup.ip_address,
-        difficulty: writeup.difficulty,
-        os: writeup.os,
-        platform: writeup.platform,
-      });
+      return NextResponse.json(
+        {
+          success: true,
+          unlockedReason: 'passphrase',
+          fullContent: writeup.full_content,
+          initialAccessVector: writeup.initial_access_vector,
+          privEscVector: writeup.priv_esc_vector,
+          summary: writeup.summary,
+          tags: writeup.tags,
+          ipAddress: writeup.ip_address,
+          difficulty: writeup.difficulty,
+          os: writeup.os,
+          platform: writeup.platform,
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
     // Authentication failure

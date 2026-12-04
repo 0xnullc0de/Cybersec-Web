@@ -103,6 +103,7 @@ export async function PATCH(
     }
 
     try {
+      if (data?.slug) revalidatePath(`/til/${data.slug}`);
       revalidatePath("/til");
       revalidatePath("/til/vault");
       revalidatePath("/");

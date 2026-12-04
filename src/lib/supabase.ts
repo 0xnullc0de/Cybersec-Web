@@ -25,7 +25,8 @@ export const supabaseAdmin: SupabaseClient | null = serviceRoleKey
     })
   : null;
 
-export function isWriteupRetired(row: { is_retired?: boolean; retirement_date?: string | null; isRetired?: boolean; retirementDate?: string | null }): boolean {
+export function isWriteupRetired(row: { is_retired?: boolean; retirement_date?: string | null; is_pro_lab?: boolean; isRetired?: boolean; retirementDate?: string | null; isProLab?: boolean }): boolean {
+  if (row.is_pro_lab || row.isProLab) return false;
   return Boolean(row.is_retired || row.isRetired || ((row.retirement_date || row.retirementDate) && new Date((row.retirement_date || row.retirementDate) as string).getTime() <= Date.now()));
 }
 
